@@ -13,6 +13,10 @@
 #import "RPVRemoteAnisetteProvider.h"
 #import <TargetConditionals.h>
 
+// Apple refuses most new anisette identities with -29004, at the first request.
+static const NSUInteger RPVMaxIdentityAttempts = 20;
+static const NSInteger RPVIdentityRefusedCode = -29004;
+
 @interface RPVAuthentication ()
 
 @property (nonatomic, strong) AKAppleIDSession* appleIDSession;
@@ -120,6 +124,32 @@
     });
 }
 
+// A user-initiated login that replaces a refused identity and tries again.
+- (void)_loginWithUsername:(NSString *)username
+                  password:(NSString *)password
+                   attempt:(NSUInteger)attempt
+                completion:(void(^)(NSError *error, NSString *userIdentity, NSString *gsToken))completion {
+    [self _authenticateWithUsername:username
+                           password:password
+              allowIdentityRecovery:YES
+                     withCompletion:^(NSError *error, NSString *userIdentity, NSString *gsToken) {
+        if (error.code == RPVIdentityRefusedCode && attempt < RPVMaxIdentityAttempts &&
+            [self _usesRemoteAnisette]) {
+            NSLog(@"[ModySign] identity refused, attempt %lu", (unsigned long)attempt);
+            [self.remoteAnisetteProvider rotateIdentity];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                           dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                [self _loginWithUsername:username
+                                password:password
+                                 attempt:attempt + 1
+                              completion:completion];
+            });
+            return;
+        }
+        completion(error, userIdentity, gsToken);
+    }];
+}
+
 - (instancetype)init {
     self = [super init];
 
@@ -138,10 +168,7 @@
 }
 
 - (void)authenticateWithUsername:(NSString*)username password:(NSString*)password withCompletion:(void(^)(NSError *error, NSString *userIdentity, NSString *gsToken))completion {
-    [self _authenticateWithUsername:username
-                           password:password
-              allowIdentityRecovery:YES
-                     withCompletion:completion];
+    [self _loginWithUsername:username password:password attempt:1 completion:completion];
 }
 
 - (void)prepareAnisetteWithCompletion:(void(^)(NSError *error))completion {

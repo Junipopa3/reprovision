@@ -84,6 +84,12 @@ extern NSString *const RPVAnisetteDefaultServer;
  */
 + (void)resetStoredStateForCurrentServer;
 
+/**
+ Drops the current device identity and every stored ADI identity, so the next
+ fetch provisions a new machine. Used when GrandSlam answers -29004.
+ */
+- (void)rotateIdentity;
+
 - (void)fetchAnisetteDataWithCompletion:(void (^)(NSDictionary<NSString *, NSString *> * _Nullable headers,
                                                    NSError * _Nullable error))completion;
 

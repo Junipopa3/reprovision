@@ -386,6 +386,26 @@ static NSString *RPVSHA256String(NSString *string) {
     [defaults synchronize];
 }
 
+- (void)rotateIdentity {
+    @synchronized (self) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        // Stored identities are bound to the old device UUID, on every server.
+        for (NSString *key in defaults.dictionaryRepresentation.allKeys) {
+            if ([key hasPrefix:RPVAnisetteProvisioningKeyPrefix] ||
+                [key hasPrefix:RPVAnisetteRoutingInfoKeyPrefix]) {
+                [defaults removeObjectForKey:key];
+            }
+        }
+        self.localUserUUID = [NSUUID UUID];
+        self.localUserID = RPVSHA256String(self.localUserUUID.UUIDString);
+        [defaults setObject:self.localUserUUID.UUIDString forKey:RPVAnisetteUUIDKey];
+        [defaults synchronize];
+        self.cachedProvisioningInfo = nil;
+        self.cachedRoutingInfo = nil;
+        self.identityPinned = NO;
+    }
+}
+
 - (void)finishOpeningWebSocketTask:(NSURLSessionWebSocketTask *)task error:(NSError *)error {
     __block void (^completion)(NSURLSessionWebSocketTask *, NSError *) = nil;
     @synchronized (self) {
