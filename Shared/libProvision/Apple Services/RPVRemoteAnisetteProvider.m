@@ -1,4 +1,5 @@
 #import "RPVRemoteAnisetteProvider.h"
+#import "RPVLoginImpl.h"
 
 #import <corecrypto/ccdigest.h>
 #import <corecrypto/ccsha2.h>
@@ -589,6 +590,7 @@ didCompleteWithError:(NSError *)error {
 - (void)performRemoteProvisioningWithSPIM:(NSData *)SPIM
                                completion:(void (^)(NSData *provisioningInfo, NSString *routingInfo, NSError *error))completion API_AVAILABLE(ios(13.0)) {
     [self openProvisioningWebSocketWithCompletion:^(NSURLSessionWebSocketTask *task, NSError *openError) {
+        [RPVLoginImpl logDebugEvent:@"anisette.socket_open" fields:@{@"domain": openError.domain ?: @"", @"code": @(openError.code)}];
         if (openError || !task) {
             completion(nil, nil, openError ?: RPVAnisetteError(17, @"The anisette provisioning socket did not open"));
             return;
@@ -666,6 +668,7 @@ didCompleteWithError:(NSError *)error {
         NSString *SPIMString = response[@"spim"];
         NSData *SPIM = [SPIMString isKindOfClass:[NSString class]] ?
             [[NSData alloc] initWithBase64EncodedString:SPIMString options:0] : nil;
+        [RPVLoginImpl logDebugEvent:@"anisette.apple_start" fields:@{@"domain": error.domain ?: @"", @"code": @(error.code)}];
         if (error || !SPIM) {
             completion(nil, nil, error ?: RPVAnisetteError(12, @"Apple returned incomplete start-provisioning data"));
             return;
@@ -784,6 +787,7 @@ didCompleteWithError:(NSError *)error {
 - (void)fetchAnisetteDataOnceWithCompletion:(void (^)(NSDictionary<NSString *, NSString *> *headers,
                                                        NSError *error))completion {
     [self fetchClientInfoWithCompletion:^(NSError *error) {
+        [RPVLoginImpl logDebugEvent:@"anisette.client_info" fields:@{@"domain": error.domain ?: @"", @"code": @(error.code)}];
         if (error) { completion(nil, error); return; }
 
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];

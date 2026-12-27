@@ -16,7 +16,9 @@
 // Apple refuses most new anisette identities with -29004, at the first request.
 static const NSUInteger RPVMaxIdentityAttempts = 20;
 static const NSInteger RPVIdentityRefusedCode = -29004;
-static const NSUInteger RPVMaxConnectionFailures = 7;
+static const NSUInteger RPVMaxConnectionFailures = 5;
+// A fetch that never calls back must not leave the sign-in spinning.
+static const NSTimeInterval RPVAnisetteDeadline = 45.0;
 
 @interface RPVAuthentication ()
 
@@ -168,7 +170,8 @@ static const NSUInteger RPVMaxConnectionFailures = 7;
 
         if ((refused || disconnected) && attempt < RPVMaxIdentityAttempts &&
             failures <= RPVMaxConnectionFailures && [self _usesRemoteAnisette]) {
-            NSLog(@"[ModySign] sign-in attempt %lu failed with %ld", (unsigned long)attempt, (long)error.code);
+            [RPVLoginImpl logDebugEvent:@"signin.retry"
+                                 fields:@{@"attempt": @(attempt), @"code": @(error.code)}];
             if (disconnected) [self _selectNextAnisetteServer];
             [self.remoteAnisetteProvider rotateIdentity];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
@@ -209,7 +212,29 @@ static const NSUInteger RPVMaxConnectionFailures = 7;
 - (void)prepareAnisetteWithCompletion:(void(^)(NSError *error))completion {
 #if !TARGET_OS_SIMULATOR
     if ([self _usesRemoteAnisette]) {
+        // Only the first of the result and the deadline is delivered.
+        NSObject *lock = [NSObject new];
+        __block BOOL finished = NO;
+        BOOL (^claim)(void) = ^BOOL {
+            @synchronized (lock) {
+                if (finished) return NO;
+                finished = YES;
+                return YES;
+            }
+        };
+        [RPVLoginImpl logDebugEvent:@"anisette.begin"
+                             fields:@{@"server": [RPVRemoteAnisetteProvider currentServerURL]}];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(RPVAnisetteDeadline * NSEC_PER_SEC)),
+                       dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            if (!claim()) return;
+            [RPVLoginImpl logDebugEvent:@"anisette.deadline" fields:@{}];
+            completion([NSError errorWithDomain:NSURLErrorDomain
+                                           code:NSURLErrorTimedOut
+                                       userInfo:@{NSLocalizedDescriptionKey: @"The anisette server did not answer in time."}]);
+        });
         [self.remoteAnisetteProvider fetchAnisetteDataWithCompletion:^(NSDictionary<NSString *,NSString *> *headers, NSError *error) {
+            if (!claim()) return;
+            [RPVLoginImpl logDebugEvent:@"anisette.end" fields:@{@"domain": error.domain ?: @"", @"code": @(error.code)}];
             if (headers.count > 0 && !error) {
                 [self.loginImpl applyRemoteAnisetteHeaders:headers
                                                  userAgent:self.remoteAnisetteProvider.userAgent];
