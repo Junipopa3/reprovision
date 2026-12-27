@@ -16,6 +16,7 @@
 // Apple refuses most new anisette identities with -29004, at the first request.
 static const NSUInteger RPVMaxIdentityAttempts = 20;
 static const NSInteger RPVIdentityRefusedCode = -29004;
+static const NSUInteger RPVMaxConnectionFailures = 7;
 
 @interface RPVAuthentication ()
 
@@ -124,24 +125,58 @@ static const NSInteger RPVIdentityRefusedCode = -29004;
     });
 }
 
-// A user-initiated login that replaces a refused identity and tries again.
+// Selects the server after the current one. A custom server is left alone.
+- (void)_selectNextAnisetteServer {
+    NSMutableArray<NSString *> *values = [NSMutableArray array];
+    for (NSDictionary *option in [RPVRemoteAnisetteProvider serverOptions]) {
+        NSString *value = option[@"value"];
+        if (![value isEqualToString:RPVAnisetteCustomServerValue] &&
+            ![value isEqualToString:RPVAnisetteAuthKitValue]) {
+            [values addObject:value];
+        }
+    }
+    NSString *current = [[NSUserDefaults standardUserDefaults] stringForKey:RPVAnisetteServerPreferenceKey]
+        ?: [RPVRemoteAnisetteProvider defaultServerValue];
+    if ([current isEqualToString:RPVAnisetteCustomServerValue] || values.count == 0) return;
+
+    NSUInteger index = [values indexOfObject:current];
+    NSUInteger next = index == NSNotFound ? 0 : (index + 1) % values.count;
+    [RPVRemoteAnisetteProvider selectServerValue:values[next] customHost:nil];
+}
+
+// Timeouts, dropped or refused connections, and anisette server failures.
+- (BOOL)_isConnectionError:(NSError *)error {
+    if ([error.domain isEqualToString:@"jp.soh.reprovision.anisette"]) return YES;
+    return error.code == NSURLErrorTimedOut || error.code == NSURLErrorCannotFindHost ||
+           error.code == NSURLErrorCannotConnectToHost || error.code == NSURLErrorNetworkConnectionLost;
+}
+
+// A user-initiated login that replaces a refused identity, or moves to another
+// anisette server after a connection failure, and tries again.
 - (void)_loginWithUsername:(NSString *)username
                   password:(NSString *)password
                    attempt:(NSUInteger)attempt
+        connectionFailures:(NSUInteger)connectionFailures
                 completion:(void(^)(NSError *error, NSString *userIdentity, NSString *gsToken))completion {
     [self _authenticateWithUsername:username
                            password:password
               allowIdentityRecovery:YES
                      withCompletion:^(NSError *error, NSString *userIdentity, NSString *gsToken) {
-        if (error.code == RPVIdentityRefusedCode && attempt < RPVMaxIdentityAttempts &&
-            [self _usesRemoteAnisette]) {
-            NSLog(@"[ModySign] identity refused, attempt %lu", (unsigned long)attempt);
+        BOOL refused = error.code == RPVIdentityRefusedCode;
+        BOOL disconnected = error != nil && [self _isConnectionError:error];
+        NSUInteger failures = connectionFailures + (disconnected ? 1 : 0);
+
+        if ((refused || disconnected) && attempt < RPVMaxIdentityAttempts &&
+            failures <= RPVMaxConnectionFailures && [self _usesRemoteAnisette]) {
+            NSLog(@"[ModySign] sign-in attempt %lu failed with %ld", (unsigned long)attempt, (long)error.code);
+            if (disconnected) [self _selectNextAnisetteServer];
             [self.remoteAnisetteProvider rotateIdentity];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                            dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self _loginWithUsername:username
                                 password:password
                                  attempt:attempt + 1
+                      connectionFailures:failures
                               completion:completion];
             });
             return;
@@ -168,7 +203,7 @@ static const NSInteger RPVIdentityRefusedCode = -29004;
 }
 
 - (void)authenticateWithUsername:(NSString*)username password:(NSString*)password withCompletion:(void(^)(NSError *error, NSString *userIdentity, NSString *gsToken))completion {
-    [self _loginWithUsername:username password:password attempt:1 completion:completion];
+    [self _loginWithUsername:username password:password attempt:1 connectionFailures:0 completion:completion];
 }
 
 - (void)prepareAnisetteWithCompletion:(void(^)(NSError *error))completion {
