@@ -847,6 +847,8 @@ static NSString *RPVNormalizedVerificationCode(NSString *code) {
         @"X-MMe-Client-Info": self.clientInfoOverride,
         @"Content-Type": @"text/x-xml-plist",
         @"User-Agent": self.userAgentOverride ?: RPVGrandSlamUserAgent,
+        @"X-Apple-Client-App-Name": @"Xcode",
+        @"X-Apple-I-Client-Bundle-Id": @"com.apple.dt.Xcode",
         @"Accept": @"*/*"
     };
 }
@@ -855,7 +857,8 @@ static NSString *RPVNormalizedVerificationCode(NSString *code) {
     NSMutableDictionary *clientData = [@{
         @"bootstrap": @YES, @"icscrec": @YES,
         @"loc": NSLocale.currentLocale.localeIdentifier,
-        @"pbe": @NO, @"prkgen": @YES, @"svct": @"iCloud"
+        @"pbe": @NO, @"prkgen": @YES, @"svct": @"iCloud",
+        @"capp": @"Xcode"
     } mutableCopy];
     [clientData addEntriesFromDictionary:[self _anisetteData]];
     [clientData addEntriesFromDictionary:[self _deviceData]];
@@ -1635,6 +1638,7 @@ static NSString *RPVNormalizedVerificationCode(NSString *code) {
         @"Accept-Language": @"en-us",
         @"X-Apple-App-Info": @"com.apple.gs.xcode.auth",
         @"X-Apple-Client-App-Name": @"Xcode",
+        @"X-Apple-I-Client-Bundle-Id": @"com.apple.dt.Xcode",
         @"X-Xcode-Version": @"14.2 (14C18)",
         @"X-Apple-Identity-Token": encodedIdentityToken,
     } mutableCopy];

@@ -189,6 +189,7 @@ static NSString *RPVSHA256String(NSString *string) {
             @"cpd": @{
                 @"bootstrap": @YES, @"icscrec": @YES, @"loc": @"en_US",
                 @"pbe": @NO, @"prkgen": @YES, @"svct": @"iCloud",
+                @"capp": @"Xcode",
                 @"X-MMe-Client-Info": clientInfo
             }
         }
@@ -202,6 +203,8 @@ static NSString *RPVSHA256String(NSString *string) {
                                                                  options:0
                                                                    error:nil];
     [request setValue:clientInfo forHTTPHeaderField:@"X-MMe-Client-Info"];
+    [request setValue:@"Xcode" forHTTPHeaderField:@"X-Apple-Client-App-Name"];
+    [request setValue:@"com.apple.dt.Xcode" forHTTPHeaderField:@"X-Apple-I-Client-Bundle-Id"];
     [request setValue:userAgent forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"text/x-xml-plist" forHTTPHeaderField:@"Content-Type"];
     [request setValue:@"*/*" forHTTPHeaderField:@"Accept"];
