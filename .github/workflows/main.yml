@@ -1,1 +1,45 @@
+name: Build ModySign
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install ldid
+        run: brew install ldid-procursus
+
+      - name: Install Theos
+        run: git clone --recursive --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+
+      - name: Build roothide package
+        shell: bash
+        run: |
+          export THEOS="$RUNNER_TEMP/theos"
+          chmod +x Scripts/*.sh
+          Scripts/build-roothide.sh 2>&1 | tee build.log
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModySign-roothide-${{ matrix.runner }}
+          path: iOS/CydiaPackages/*arm64e.deb
+          if-no-files-found: error
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.runner }}
+          path: build.log
