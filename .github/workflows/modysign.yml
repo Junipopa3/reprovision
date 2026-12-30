@@ -34,7 +34,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ModySign-roothide-${{ matrix.runner }}
-          path: iOS/CydiaPackages/*arm64e.deb
+          path: iOS/CydiaPackages/*.deb
           if-no-files-found: error
 
       - name: Upload log
